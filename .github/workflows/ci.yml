@@ -1,0 +1,73 @@
+# CI for detection content.
+#
+# Deliberately holds NO secrets. Linting and rule evaluation need no credentials, and a
+# public repo that accepts pull requests must never carry a token that can write into a
+# detection engine. Deployment is pull-based — the private infra repo reconciles merged
+# rules via Flux.
+#
+# `pull_request` (never `pull_request_target`) — pull_request_target runs with repo
+# secrets in the base-branch context and is a known exfiltration path from fork PRs.
+#
+# TODO before this repo goes public: pin every action to a commit SHA rather than a tag.
+# Tags are mutable; SHA pinning is the defense against a tag being moved under you.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history — a secret in an old commit still counts
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  fixtures:
+    name: fixtures are synthetic
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 tests/lint_fixtures.py
+
+  rules:
+    name: rule syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: validate YAML
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys, yaml
+          bad = 0
+          files = sorted(pathlib.Path("rules").rglob("*.yml")) + \
+                  sorted(pathlib.Path("rules").rglob("*.yaml"))
+          for f in files:
+              try:
+                  yaml.safe_load(f.read_text())
+              except yaml.YAMLError as e:
+                  print(f"{f}: {e}")
+                  bad += 1
+          print(f"{len(files)} rule file(s) parsed, {bad} invalid")
+          sys.exit(1 if bad else 0)
+          PY
+
+      # Added once rsigma is installed and verified:
+      #   rsigma lint rules/sigma/
+      #   rsigma engine evaluate -r rules/sigma/ -e tests/fixtures/

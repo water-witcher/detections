@@ -1,0 +1,24 @@
+# Nothing sensitive should ever exist here — this repo is public by design.
+# These entries are a backstop, not a substitute for not creating the files.
+
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!*.pub
+
+# Raw, unsanitized telemetry staged for scrubbing. Never commit.
+tests/fixtures/raw/
+*.raw.json
+*.raw.ndjson
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS
+.DS_Store
