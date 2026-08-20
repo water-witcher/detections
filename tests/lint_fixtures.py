@@ -86,6 +86,8 @@ def check(path: pathlib.Path) -> list:
 
 
 def main(argv) -> int:
+    # Default to fixtures, but any path can be passed — docs and journals leak
+    # routable IPs just as easily, and are not covered by default.
     targets = [pathlib.Path(a) for a in argv[1:]] or [pathlib.Path("tests/fixtures")]
 
     files = []
@@ -93,7 +95,7 @@ def main(argv) -> int:
         if target.is_dir():
             files.extend(
                 p for p in sorted(target.rglob("*"))
-                if p.is_file() and p.suffix in {".json", ".ndjson", ".jsonl", ".yml", ".yaml", ".log"}
+                if p.is_file() and p.suffix in {".json", ".ndjson", ".jsonl", ".yml", ".yaml", ".log", ".md"}
             )
         elif target.is_file():
             files.append(target)
