@@ -68,6 +68,33 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
 
-      # Added once rsigma is installed and verified:
-      #   rsigma lint rules/sigma/
-      #   rsigma engine evaluate -r rules/sigma/ -e tests/fixtures/
+  sigma:
+    name: sigma rules fire on fires/, stay quiet on quiet/
+    runs-on: ubuntu-latest
+    env:
+      RSIGMA_VERSION: v0.30.0
+      # From the release's SHA256SUMS, checked by hand when the version was pinned.
+      RSIGMA_SHA256: 0e6f53379a544dcbc9320ba3c264cb62111bb2c9f9d247525f04509ef1e74942
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # rsigma is young and low-adoption (guardrail 7): pin the version, pin the hash, and
+      # verify GitHub's build attestation that it came from rsigma's own release workflow.
+      - name: install rsigma (pinned, hash-checked, attestation-verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=rsigma-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLO "https://github.com/timescale/rsigma/releases/download/${RSIGMA_VERSION}/${f}"
+          echo "${RSIGMA_SHA256}  ${f}" | sha256sum -c -
+          gh attestation verify "${f}" --repo timescale/rsigma \
+            --cert-identity "https://github.com/timescale/rsigma/.github/workflows/release-binaries.yml@refs/tags/${RSIGMA_VERSION}" \
+            --deny-self-hosted-runners
+          mkdir -p "$RUNNER_TEMP/rsigma" && tar -xzf "${f}" -C "$RUNNER_TEMP/rsigma"
+          "$RUNNER_TEMP/rsigma/rsigma" --version
+      - name: lint against the Sigma spec
+        run: '"$RUNNER_TEMP/rsigma/rsigma" rule lint rules/sigma/'
+      - name: every rule against its fixtures
+        run: python3 tests/run_rule_tests.py --rsigma "$RUNNER_TEMP/rsigma/rsigma"

@@ -1,0 +1,49 @@
+title: Privileged Or Host-Access Pod Created In Kubernetes
+id: c3e0c761-f860-4143-b323-7ed17333b8bb
+status: experimental
+description: |
+  A pod was created that asks for privileged mode in any container, or shares the node's
+  process, IPC or network namespace, or mounts a path from the node's filesystem. Each of
+  these hands the pod most of the node, and is the usual first step towards escaping to the host.
+references:
+  - https://attack.mitre.org/techniques/T1610/
+  - https://attack.mitre.org/techniques/T1611/
+  - https://kubernetes.io/docs/concepts/security/pod-security-standards/
+author: highdesertcoyote
+date: 2026-12-11
+tags:
+  - attack.execution
+  - attack.t1610
+  - attack.privilege-escalation
+  - attack.t1611
+logsource:
+  product: kubernetes
+  service: audit
+detection:
+  selection_create:
+    verb: create
+    objectRef.resource: pods
+  selection_privileged:
+    - requestObject.spec.containers.securityContext.privileged: true
+    - requestObject.spec.initContainers.securityContext.privileged: true
+    - requestObject.spec.ephemeralContainers.securityContext.privileged: true
+    - requestObject.spec.hostPID: true
+    - requestObject.spec.hostIPC: true
+    - requestObject.spec.hostNetwork: true
+    - requestObject.spec.volumes.hostPath.path|exists: true
+  # The scheduler's "binding" call is a create on pods/binding, not a new pod.
+  filter_subresource:
+    objectRef.subresource|exists: true
+  # k3s's local-path-provisioner starts short-lived helper pods with a hostPath volume
+  # whenever a storage volume is created. Allowed by name and namespace, not namespace alone.
+  filter_local_path_helper:
+    objectRef.namespace: kube-system
+    objectRef.name|startswith: 'helper-pod-'
+    user.username: 'system:serviceaccount:kube-system:local-path-provisioner-service-account'
+  condition: selection_create and selection_privileged and not 1 of filter_*
+falsepositives:
+  - CNI, storage and monitoring agents that need node access. None run that way on this cluster
+    today; add them to a filter by name, namespace and service account when they arrive.
+  - A pod created by a Deployment arrives as the replicaset-controller service account. The
+    person who caused it made an earlier call on the Deployment; triage walks back to it.
+level: high
