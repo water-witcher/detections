@@ -109,3 +109,27 @@ jobs:
         run: '"$RUNNER_TEMP/rsigma/rsigma" rule lint rules/sigma/'
       - name: every rule against its fixtures
         run: python3 tests/run_rule_tests.py --rsigma "$RUNNER_TEMP/rsigma/rsigma"
+
+  sql:
+    name: sql rules fire on fires/, stay quiet on quiet/
+    runs-on: ubuntu-latest
+    env:
+      # Same version as the lab's ClickHouse server, so a rule that passes here parses there.
+      CLICKHOUSE_VERSION: 26.7.4.58
+      # From the release's .sha512 file, checked by hand when the version was pinned.
+      CLICKHOUSE_SHA512: 794196ecd61c6f7fbf1f71f0af7524e5c046a543adeaf79db8c3a435c0fd8bead7f6f7b1cc37b490033d80e2784db7e9be6b9b5dfbce2443b6f2abcfee2ecb2d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install clickhouse (pinned, hash-checked)
+        run: |
+          f="clickhouse-common-static-${CLICKHOUSE_VERSION}-amd64.tgz"
+          curl -fsSLO "https://github.com/ClickHouse/ClickHouse/releases/download/v${CLICKHOUSE_VERSION}-stable/${f}"
+          echo "${CLICKHOUSE_SHA512}  ${f}" | sha512sum -c -
+          mkdir -p "$RUNNER_TEMP/ch" && tar -xzf "${f}" -C "$RUNNER_TEMP/ch" --strip-components=3 \
+            "clickhouse-common-static-${CLICKHOUSE_VERSION}/usr/bin/clickhouse"
+          "$RUNNER_TEMP/ch/clickhouse" local --version
+      - name: every SQL rule against its fixtures (clickhouse-local, no server)
+        run: python3 tests/run_sql_rule_tests.py --clickhouse "$RUNNER_TEMP/ch/clickhouse"
