@@ -29,9 +29,11 @@ All three emit into one OCSF-normalized alerts table.
     rules/sigma/cloud/              AWS, OCI, identity provider
     rules/sigma/ci-cd/              GitHub audit log, supply chain
     rules/sigma/container/          Kubernetes audit log
+    rules/sigma/host/               Linux hosts: auditd, auth, process creation
     rules/sql/                      ClickHouse materialized views
     rules/ebpf/                     Falco / Tetragon policies
     tests/fixtures/                 Synthetic events every rule is tested against
+    intel/                          Emerging-threats bot: weekly draft PRs from CISA KEV + SigmaHQ
 
 ## Testing
 
