@@ -3,7 +3,7 @@
 -- level: high
 -- tags: attack.initial-access, attack.t1078, attack.lateral-movement, attack.t1021.004
 -- source: auditd
--- author: highdesertcoyote
+-- author: wtrwtchr
 -- date: 2026-12-11
 --
 -- Every SSH login on the SIEM host is root, so the account carries no signal. Where the login

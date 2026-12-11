@@ -3,7 +3,7 @@
 -- level: high
 -- tags: attack.persistence, attack.t1195.002, attack.defense-evasion, attack.t1562
 -- source: github
--- author: highdesertcoyote
+-- author: wtrwtchr
 -- date: 2026-12-11
 --
 -- Every change to the lab's repos is meant to land through a PR that the owner merges. GitHub

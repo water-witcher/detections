@@ -9,7 +9,7 @@ references:
   - https://attack.mitre.org/techniques/T1610/
   - https://attack.mitre.org/techniques/T1611/
   - https://kubernetes.io/docs/concepts/security/pod-security-standards/
-author: highdesertcoyote
+author: wtrwtchr
 date: 2026-12-11
 tags:
   - attack.execution
