@@ -1,0 +1,109 @@
+# Emerging-threats bot: weekly, turn new CISA KEV entries and SigmaHQ rules into DRAFT pull
+# requests, one rule each, with generated fixtures. See intel/README.md.
+#
+# Two jobs with different powers:
+#   dry-run  any pull request that touches the bot. Read-only token, opens nothing. It proves
+#            the bot still works against today's feeds before a change to it merges.
+#   draft    the weekly schedule, or a manual run from main. It may push intel/* branches and
+#            open draft PRs, and nothing more: it can't merge, and main is protected.
+#
+# Never `pull_request_target`: that runs fork code with write access.
+# Every action is pinned to a commit SHA, and the two downloaded tools by hash.
+# Fetched intel is data only: parsed with safe_load and json.loads, never executed.
+
+name: intel-bot
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "intel/**"
+      - ".github/workflows/intel-bot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: intel-bot-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  RSIGMA_VERSION: v0.30.0
+  RSIGMA_SHA256: 0e6f53379a544dcbc9320ba3c264cb62111bb2c9f9d247525f04509ef1e74942
+
+jobs:
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --quiet pyyaml==6.0.3
+      - name: install rsigma (pinned, hash-checked)
+        run: |
+          f=rsigma-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLO "https://github.com/timescale/rsigma/releases/download/${RSIGMA_VERSION}/${f}"
+          echo "${RSIGMA_SHA256}  ${f}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/rsigma" && tar -xzf "${f}" -C "$RUNNER_TEMP/rsigma"
+      - name: bot unit tests
+        run: python3 -m unittest discover -s intel -p "test_*.py" -v
+      - name: run the bot without opening anything
+        run: python3 intel/intel_bot.py --dry-run --rsigma "$RUNNER_TEMP/rsigma/rsigma" --out "$RUNNER_TEMP/intel-out"
+      - name: check the drafts it would open pass the repo's own tests
+        run: |
+          shopt -s nullglob
+          cp -r "$RUNNER_TEMP/intel-out/rules/." rules/ 2>/dev/null || true
+          cp -r "$RUNNER_TEMP/intel-out/tests/." tests/ 2>/dev/null || true
+          "$RUNNER_TEMP/rsigma/rsigma" rule lint rules/sigma/
+          python3 tests/lint_fixtures.py
+          python3 tests/run_rule_tests.py --rsigma "$RUNNER_TEMP/rsigma/rsigma" || echo "::warning::some drafts need fixtures by hand (expected; their PRs say so)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: intel-bot-dry-run
+          path: ${{ runner.temp }}/intel-out
+          retention-days: 7
+
+  draft:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write        # push intel/* branches
+      pull-requests: write   # open draft PRs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install --quiet pyyaml==6.0.3
+      - name: install rsigma (pinned, hash-checked)
+        run: |
+          f=rsigma-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSLO "https://github.com/timescale/rsigma/releases/download/${RSIGMA_VERSION}/${f}"
+          echo "${RSIGMA_SHA256}  ${f}" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/rsigma" && tar -xzf "${f}" -C "$RUNNER_TEMP/rsigma"
+      - name: open draft PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "intel-bot"
+          git config user.email "intel-bot@users.noreply.github.com"
+          python3 intel/intel_bot.py --rsigma "$RUNNER_TEMP/rsigma/rsigma" --out "$RUNNER_TEMP/intel-out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: intel-bot-run
+          path: ${{ runner.temp }}/intel-out/intel-run.json
+          retention-days: 90

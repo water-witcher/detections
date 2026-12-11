@@ -17,6 +17,9 @@ on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review: the intel bot's drafts can't start CI themselves (GitHub's rule for
+    # bot tokens), so marking one ready is what runs it.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read

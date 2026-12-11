@@ -1,0 +1,95 @@
+# Settings for the emerging-threats bot (intel/intel_bot.py). This file is yours to tune.
+#
+# Each week the bot reads two public feeds:
+#   - CISA KEV: vulnerabilities known to be exploited in the wild
+#   - SigmaHQ:  the community's open Sigma rule repository
+# It keeps only what this lab can detect, and opens one DRAFT pull request per rule, with
+# generated test fixtures. Nothing merges without you.
+#
+# Lines marked TUNE are guesses about what you care about. Change them freely.
+
+# How far back each run looks. Weekly runs with a 14-day window overlap, so a missed
+# run loses nothing. Already-proposed rules are never proposed twice.
+lookback_days: 14
+
+# At most this many draft PRs per run, highest priority first. Rules that tie a KEV
+# vulnerability to telemetry you collect come first, then the newest SigmaHQ rules.
+max_drafts_per_run: 5
+
+kev:
+  # A KEV entry counts as relevant when any of these words appears in its vendor,
+  # product or description (case-insensitive, whole word). TUNE: add what you run.
+  keywords:
+    - linux
+    - kernel
+    - kubernetes
+    - k3s
+    - containerd
+    - runc
+    - docker
+    - github
+    - git
+    - openssh
+    - sudo
+    - polkit
+    - glibc
+    - ubuntu
+    - grafana
+    - clickhouse
+    - python
+    - jenkins
+    - gitlab
+    - tailscale
+  # No Windows or Microsoft telemetry in the lab yet, so these would only add noise.
+  # TUNE: remove "microsoft" once the Entra/Azure tenant exists.
+  exclude_vendors:
+    - microsoft
+  # KEV is the "it's being exploited now" list, so it gets a longer window than rules.
+  lookback_days: 45
+
+sigma:
+  # SigmaHQ folders to read. rules-threat-hunting is skipped: those rules are noisy by
+  # design, for hunting rather than alerting.
+  folders:
+    - rules
+    - rules-emerging-threats
+  # Rule maturity, least to most mature: experimental, test, stable.
+  status: [test, stable, experimental]
+  # Lowest severity worth a draft: informational, low, medium, high, critical.
+  min_level: medium
+
+  # The logs this lab collects. A rule is drafted only if its logsource matches one of
+  # these: a rule for logs you don't have can never fire.
+  #   live: true   the source already reaches the rule engine (rsigma), so the rule can
+  #                fire as soon as you merge it
+  #   live: false  the logs are in ClickHouse but not yet sent to rsigma, or their field
+  #                names differ from Sigma's. The draft says what wiring it still needs.
+  logsources:
+    - match: {product: kubernetes, service: audit}
+      area: container
+      table: logs.k8s_audit
+      live: true
+    - match: {product: linux, service: auditd}
+      area: host
+      table: logs.auditd
+      live: false        # TUNE: flip once Vector forwards auditd to rsigma
+    - match: {product: linux, service: auth}
+      area: host
+      table: logs.journald
+      live: false        # sshd/sudo lines are in journald; Sigma expects syslog-style fields
+    - match: {product: linux, service: sshd}
+      area: host
+      table: logs.journald
+      live: false
+    - match: {product: linux, service: sudo}
+      area: host
+      table: logs.journald
+      live: false
+    - match: {product: linux, category: process_creation}
+      area: host
+      table: logs.auditd
+      live: false        # needs auditd EXECVE records mapped to Sigma's Image/CommandLine
+    - match: {product: github, service: audit}
+      area: ci-cd
+      table: logs.github
+      live: false        # TUNE: the lab polls GitHub's API, not the enterprise audit log; fields differ
