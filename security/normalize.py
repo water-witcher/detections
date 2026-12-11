@@ -72,9 +72,11 @@ def rows(a) -> None:
         counts[f["scanner"]] = counts.get(f["scanner"], 0) + 1
     print(json.dumps({"timestamp": now, "scanner": a.scanner, "target": a.target, "branch": a.branch,
                       "scan_id": a.scan_id, "kind": "scan", "rule": "", "severity": "",
-                      "path": "", "line": 0, "message": f"{len(found)} findings",
+                      "path": "", "line": 0,
+                      # A scan that didn't run must never look like a clean one.
+                      "message": f"{len(found)} findings" if a.status == "ok" else f"SCAN FAILED: {a.status}",
                       "fingerprint": _h(a.scan_id, a.branch, a.scanner),
-                      "detail": json.dumps({"counts": counts})}))
+                      "detail": json.dumps({"counts": counts, "status": a.status})}))
 
 
 def _cell(text: str) -> str:
@@ -108,6 +110,7 @@ def main() -> None:
     p.add_argument("--branch", default="")
     p.add_argument("--scan-id", default="")
     p.add_argument("--scanner", default="semgrep+gitleaks")
+    p.add_argument("--status", default="ok")
     a = p.parse_args()
     rows(a) if a.mode == "rows" else comment(a)
 

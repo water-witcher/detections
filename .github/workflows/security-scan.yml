@@ -82,9 +82,14 @@ jobs:
         run: bash security/install-tools.sh
       - name: Scan every branch and the full history
         run: bash security/nightly.sh "${GITHUB_REPOSITORY#*/}" .tools/venv/bin/semgrep .tools/gitleaks
+      - name: Snapshot the repo copies of deployed files (drift scan on siem compares against it)
+        if: hashFiles('security/drift/snapshot.py') != ''
+        run: python3 security/drift/snapshot.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: security-findings-nightly
-          path: findings.jsonl
+          path: |
+            findings.jsonl
+            snapshot/
           retention-days: 14
           if-no-files-found: error
