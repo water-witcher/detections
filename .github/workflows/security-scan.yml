@@ -1,0 +1,95 @@
+# Code and secret scanning. Advisory only: it comments and collects, it never blocks a merge.
+#
+#   pull_request  Semgrep on what the PR adds (diff-aware), gitleaks on the PR's commits,
+#                 one comment on the PR, updated in place.
+#   nightly       Semgrep over every branch, merged or not, and gitleaks over the full
+#                 history. Results become an artifact the poller on siem pulls into
+#                 logs.findings (the Vulns tab).
+#
+# Holds no secrets: it uses only the run's own short-lived GITHUB_TOKEN. Tools are pinned:
+# Semgrep by version and per-file hashes (security/requirements-semgrep.txt), gitleaks by
+# release checksum, and actions by commit SHA. Never pull_request_target.
+name: security-scan
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *"   # 03:17 UTC nightly
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned tools
+        run: bash security/install-tools.sh
+      - name: Scan what this PR adds
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          .tools/venv/bin/semgrep scan --metrics=off --disable-version-check --quiet --json \
+            --baseline-commit "$BASE" --config p/default --config security/semgrep-rules \
+            -o semgrep.json . || true
+          .tools/gitleaks git --log-opts="$BASE..$HEAD" --redact --no-banner --exit-code 0 \
+            --report-format json --report-path gitleaks.json . || true
+          python3 security/normalize.py comment --semgrep semgrep.json --gitleaks gitleaks.json > comment.md
+          cat comment.md
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Fork PRs get a read-only token, so this step can fail there: that's fine.
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+               --jq '.[] | select(.user.login == "github-actions[bot]") | select(.body | startswith("<!-- security-scan -->")) | .id' | tail -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@comment.md >/dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@comment.md >/dev/null
+          fi
+
+  nightly:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned tools
+        run: bash security/install-tools.sh
+      - name: Scan every branch and the full history
+        run: bash security/nightly.sh "${GITHUB_REPOSITORY#*/}" .tools/venv/bin/semgrep .tools/gitleaks
+      - name: Snapshot the repo copies of deployed files (drift scan on siem compares against it)
+        if: hashFiles('security/drift/snapshot.py') != ''
+        run: python3 security/drift/snapshot.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: security-findings-nightly
+          path: |
+            findings.jsonl
+            snapshot/
+          retention-days: 14
+          if-no-files-found: error
