@@ -22,3 +22,6 @@ venv/
 
 # OS
 .DS_Store
+
+# Pinned scanners installed by security/install-tools.sh
+.tools/

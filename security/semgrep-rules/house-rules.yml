@@ -1,0 +1,35 @@
+# House rules: the two mistakes this lab has actually made.
+# Both come from docs/security-guardrails.md. Advisory: they comment, they never block.
+rules:
+  - id: secret-as-command-argument
+    message: >-
+      A secret passed as a command-line argument is visible to every process on the host,
+      recorded by auditd, and kept in shell history. Pass it through a file, stdin, an
+      environment variable read from a file, or `curl -K`.
+    severity: WARNING
+    languages: [generic]
+    metadata:
+      guardrail: "Never put a secret in a command argument"
+      cwe: "CWE-214: Invocation of Process Using Visible Sensitive Information"
+    paths:
+      include: ["*.sh", "*.bash", "*.zsh", "*.py", "*.yml", "*.yaml", "*.service", "Makefile", "*.tf"]
+    pattern-either:
+      - pattern-regex: (?i)(?<![\w?(:])--(password|passwd|token|secret|api-key|apikey)(=|\s+)(?!<|\$\{\{\s*secrets)[^\s'"|)\\]+
+      - pattern-regex: (?i)["']--(password|passwd|token|secret|api-key)["']\s*,
+      - pattern-regex: (?i)\bcurl\b[^\n]*\s-u\s+[^\s:]+:\S+
+      - pattern-regex: (?i)\s-H\s+["']?Authorization:\s*(Bearer|token|Basic)\s+[^\s"'<]
+
+  - id: plaintext-secret-search
+    message: >-
+      Searching for a secret by its value puts the value on a command line (auditd records it)
+      and in shell history. Search by shape (gitleaks, a token prefix), compare hashes, or
+      check for a placeholder instead.
+    severity: WARNING
+    languages: [generic]
+    metadata:
+      guardrail: "Never search for a secret by its plaintext value"
+    paths:
+      include: ["*.sh", "*.bash", "*.zsh", "*.py", "*.yml", "*.yaml", "*.sql", "Makefile"]
+    pattern-either:
+      - pattern-regex: (?i)\b(grep|egrep|fgrep|rg|ag|ack|zgrep)\b[^\n|;]*\$\{?\(?(cat\s+\S*)?\w*(pass|passwd|password|secret|token|api_?key)\w*
+      - pattern-regex: (?i)\b(LIKE|ILIKE|position\w*|match|has\w*)\b[^\n]*\$\{?\w*(pass|passwd|password|secret|token|api_?key)\w*
